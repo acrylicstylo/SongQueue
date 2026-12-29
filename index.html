@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Song Requests</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="request-page">
+
+    <div class="page-container">
+
+        <header class="header-container request-header">
+
+            <h1>
+                <img
+                    src="img/requestheader.png"
+                    alt="Request a Song"
+                    class="request-header-image"
+                >
+            </h1>
+
+        </header>
+
+        <div class="intro-container">
+            <p>All songs available on spotify can be queued. </p>
+        </div>
+
+        <div class="form-container">
+
+            <form id="songForm">
+
+                <div class="song-input-container">
+                    <input type="text" id="song" name="song"
+                           placeholder="Enter your song request here" required>
+                </div>
+
+                <div class="artist-input-container">
+                    <input type="text" id="artist" name="artist"
+                           placeholder="Enter artist/band name">
+                </div>
+
+
+                <div class="requester-input-container">
+                    <input type="text" id="requester" name="requester"
+                           placeholder="Enter your name here">
+                </div>
+                <br>
+
+                <div class="submit-container">
+                    <button type="submit" id="submitButton">
+                        Submit Request
+                    </button>
+                </div>
+
+            </form>
+
+        </div>
+
+        <div class="message-container">
+            <p id="message"></p>
+        </div>
+
+        <div class="navigation-container">
+            <button onclick="window.location.href='requests.html'">
+                View Requests
+            </button>
+        </div>
+
+    </div>
+
+    <script type="module">
+        const message = document.getElementById("message");
+        const button = document.getElementById("submitButton");
+        const form = document.getElementById("songForm");
+
+        console.log("Song request page loaded");
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            button.disabled = true;
+            message.textContent = "Submitting request...";
+
+            try {
+                const { db } = await import("./supabase.js");
+
+                const song = document.getElementById("song").value.trim();
+                const artist = document.getElementById("artist").value.trim();
+                const requester = document.getElementById("requester").value.trim();
+
+                const { error } = await db.from("song_requests").insert({
+                    song,
+                    artist,
+                    requester
+                });
+
+                if (error) throw error;
+
+                message.textContent = "Song requested successfully!";
+                form.reset();
+
+            } catch (error) {
+                console.error("Song request error:", error);
+                message.textContent =
+                    "Error submitting request: " + error.message;
+            } finally {
+                button.disabled = false;
+            }
+        });
+    </script>
+
+</body>
+</html>

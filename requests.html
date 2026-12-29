@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Song Queue</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body class="queue-page">
+
+    <div class="background-container">
+
+    <video class="background-video"
+           autoplay
+           muted
+           loop
+           playsinline
+           aria-hidden="true">
+
+        <source src="img/background-loop.mp4"
+                type="video/mp4">
+
+    </video>
+
+    </div>
+
+    <div id="loadingScreen" class="loading-screen">
+
+    <video id="loadingVideo"
+           autoplay
+           muted
+           playsinline
+           preload="auto">
+
+        <source src="img/DJ-Potter-Intro-2s.mp4"
+        type="video/mp4">
+
+    </video>
+
+</div>
+
+    <div class="page-container">
+
+        <header class="header-container">
+            <h1>Song Queue</h1>
+        </header>
+
+        <div class="queue-container">
+
+            <div class="requests-container">
+
+                <div class="section-heading">
+                    <h2>Song Requests</h2>
+                </div>
+
+                <ul id="queue" class="song-list"></ul>
+
+            </div>
+
+            <div class="played-container">
+
+                <div class="section-heading">
+                    <h2>Already Played</h2>
+                </div>
+
+                <ul id="played" class="song-list"></ul>
+
+            </div>
+
+        </div>
+
+        <hr class="section-divider">
+
+        <div class="admin-container">
+
+            <div class="admin-heading">
+                <h2>Admin Login</h2>
+            </div>
+
+            <div class="admin-login-container">
+
+                <input type="password" id="adminWord"
+                       placeholder="Enter admin word">
+
+                <button id="loginButton">Unlock</button>
+
+                <button id="logoutButton" hidden>
+                    Lock Admin
+                </button>
+
+            </div>
+
+            <div class="message-container">
+                <p id="message"></p>
+            </div>
+
+            <div class="clear-container">
+                <button id="clearButton" hidden>
+                    Clear Entire Party
+                </button>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script type="module">
+        import { db } from "./supabase.js";
+
+        const FUNCTION_URL =
+            "https://jnszpzgzdkreqyibqpnw.supabase.co/functions/v1/admin-actions";
+
+        let adminPassword = "";
+        const message = document.getElementById("message");
+
+        // Load songs from Supabase.
+        async function loadRequests() {
+            const { data, error } = await db
+                .from("song_requests")
+                .select("*")
+                .order("created_at", { ascending: true });
+
+            if (error) {
+                message.textContent = error.message;
+                return;
+            }
+
+            const queue = document.getElementById("queue");
+            const played = document.getElementById("played");
+
+            queue.replaceChildren();
+            played.replaceChildren();
+
+            data.forEach(request => {
+
+                const item = document.createElement("li");
+                item.className = "song-item";
+
+                // Song information container.
+                const songInfo = document.createElement("div");
+                songInfo.className = "song-info";
+
+                const songTitle = document.createElement("span");
+                songTitle.className = "song-title";
+                songTitle.textContent = request.song;
+
+                const songArtist = document.createElement("span");
+                songArtist.className = "song-artist";
+                songArtist.textContent =
+                    ` - ${request.artist || "Unknown Artist"}`;
+
+                const songRequester = document.createElement("span");
+                songRequester.className = "song-requester";
+                songRequester.textContent =
+                    ` (Requested by ${request.requester || "Anonymous"})`;
+
+                songInfo.append(
+                    songTitle,
+                    songArtist,
+                    songRequester
+                );
+
+                item.appendChild(songInfo);
+
+                // Coming Up Next tag.
+                if (request.status === "next") {
+
+                    item.classList.add("next-song");
+
+                    const tag = document.createElement("strong");
+                    tag.className = "next-tag";
+                    tag.textContent = " 🎧 COMING UP NEXT";
+
+                    songInfo.appendChild(tag);
+                }
+
+                if (request.status === "played") {
+                    item.classList.add("played-song");
+                }
+
+                // Individual admin actions.
+                if (adminPassword) {
+
+                    const actions = document.createElement("div");
+                    actions.className = "song-actions";
+
+                    if (request.status !== "played") {
+
+                        addButton(
+                            actions,
+                            request.status === "next"
+                                ? "Remove Up Next"
+                                : "Up Next",
+                            () => adminAction(
+                                "status",
+                                request.id,
+                                request.status === "next" ? "queued" : "next"
+                            ),
+                            "next-button"
+                        );
+
+                        addButton(
+                            actions,
+                            "Played",
+                            () => adminAction("status", request.id, "played"),
+                            "played-button"
+                        );
+
+                    } else {
+
+                        addButton(
+                            actions,
+                            "Restore",
+                            () => adminAction("status", request.id, "queued"),
+                            "restore-button"
+                        );
+
+                    }
+
+                    addButton(
+                        actions,
+                        "Delete",
+                        () => adminAction("remove", request.id),
+                        "delete-button"
+                    );
+
+                    item.appendChild(actions);
+                }
+
+                // Only two song sections.
+                if (request.status === "played") {
+                    played.appendChild(item);
+                } else {
+                    queue.appendChild(item);
+                }
+
+            });
+        }
+
+        function addButton(parent, text, callback, className) {
+
+            const button = document.createElement("button");
+
+            button.textContent = text;
+            button.onclick = callback;
+            button.className = `action-button ${className}`;
+
+            parent.append(" ", button);
+        }
+
+        // Shared admin word.
+        document.getElementById("loginButton").onclick = async () => {
+
+            const password = document.getElementById("adminWord").value;
+
+            try {
+
+                const response = await fetch(FUNCTION_URL, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "apikey": "sb_publishable_id7ye2AEArEP2RVdz3Gy6g_Hl2f3QAC"
+                    },
+                    body: JSON.stringify({
+                        password,
+                        action: "login"
+                    })
+                });
+
+                if (!response.ok) throw new Error("Incorrect admin word");
+
+                adminPassword = password;
+
+                document.getElementById("adminWord").hidden = true;
+                document.getElementById("loginButton").hidden = true;
+                document.getElementById("logoutButton").hidden = false;
+                document.getElementById("clearButton").hidden = false;
+
+                message.textContent = "Admin unlocked 🔓";
+                loadRequests();
+
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        };
+
+        // Update Supabase, then refresh the queue.
+        async function adminAction(action, id = null, status = null) {
+
+            if (!adminPassword) return;
+
+            if (action === "clear" &&
+                !confirm("Delete ALL requests and played songs?")) return;
+
+            try {
+
+                const response = await fetch(FUNCTION_URL, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "apikey": "sb_publishable_id7ye2AEArEP2RVdz3Gy6g_Hl2f3QAC"
+                    },
+                    body: JSON.stringify({
+                        password: adminPassword,
+                        action,
+                        id,
+                        status
+                    })
+                });
+
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+                    throw new Error(result.error || "Admin action failed");
+                }
+
+                await loadRequests();
+                message.textContent = "Updated!";
+
+            } catch (error) {
+                message.textContent = "Error: " + error.message;
+            }
+        }
+
+        document.getElementById("clearButton").onclick = () =>
+            adminAction("clear");
+
+        document.getElementById("logoutButton").onclick = () => {
+
+            adminPassword = "";
+
+            document.getElementById("adminWord").value = "";
+            document.getElementById("adminWord").hidden = false;
+            document.getElementById("loginButton").hidden = false;
+            document.getElementById("logoutButton").hidden = true;
+            document.getElementById("clearButton").hidden = true;
+
+            message.textContent = "Admin locked";
+            loadRequests();
+        };
+
+        // Listen for changes made by other devices.
+        db.channel("song-queue")
+            .on(
+                "postgres_changes",
+                {
+                    event: "*",
+                    schema: "public",
+                    table: "song_requests"
+                },
+                () => loadRequests()
+            )
+            .subscribe();
+
+        loadRequests();
+
+
+        /* loading screen */
+    const loadingScreen = document.getElementById("loadingScreen");
+    const loadingVideo = document.getElementById("loadingVideo");
+
+    function hideLoadingScreen() {
+        loadingScreen.classList.add("loading-finished");
+
+        setTimeout(() => {
+            loadingScreen.remove();
+        }, 400);
+    }
+
+    // Reveal the page when the video finishes.
+    loadingVideo.addEventListener("ended", hideLoadingScreen);
+
+    // Prevent getting stuck if the video fails.
+    loadingVideo.addEventListener("error", hideLoadingScreen);
+
+    loadingVideo.play().catch(hideLoadingScreen);
+
+    // Backup in case the video doesn't load.
+    setTimeout(hideLoadingScreen, 5000);
+
+    </script>
+
+</body>
+</html>
